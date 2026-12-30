@@ -1,4 +1,4 @@
-const CACHE = "haru-family-v1";
+const CACHE = "haru-family-v2";
 const PRECACHE = ["/family/", "/static/family/app.css", "/static/family/app.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {

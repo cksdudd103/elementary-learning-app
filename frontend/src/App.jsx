@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, get, post, postForm, put } from "./api.js";
 import FindSnap from "./FindSnap.jsx";
+import {
+  ChildToday,
+  Diagnostic,
+  DictationForm,
+  DictationGrade,
+  DictationPlay,
+  MathChallenge,
+  ParentHabits,
+  ReviewSolve,
+  SettingsForm,
+  TracePad,
+  WeeklyReport,
+  loadTodayBundle,
+} from "./Habits.jsx";
 import InkCanvas from "./InkCanvas.jsx";
 import PdfPage from "./PdfPage.jsx";
 import { canRecognize, playMelody, recognizeOnce, speak } from "./speech.js";
@@ -52,6 +66,11 @@ export default function App() {
   const [lessons, setLessons] = useState([]);
   const [findSets, setFindSets] = useState([]);
   const [hunt, setHunt] = useState(null);
+  const [todayBundle, setTodayBundle] = useState(null);
+  const [review, setReview] = useState(null);
+  const [dictation, setDictation] = useState(null);
+  const [weekly, setWeekly] = useState(null);
+  const [diagnostic, setDiagnostic] = useState(null);
 
   async function refreshSession() {
     const data = await get("/api/session");
@@ -75,8 +94,11 @@ export default function App() {
       get("/api/parent/home").then(setHome).catch((err) => setError(err.message));
     }
     if (screen === "child-home") {
-      Promise.all([get("/api/child/assignments"), get("/api/child/english"), get("/api/child/find")])
-        .then(([work, eng, find]) => setChildHome({ ...work, english: eng.assignments, hunts: find.hunts }))
+      Promise.all([get("/api/child/assignments"), get("/api/child/english"), get("/api/child/find"), loadTodayBundle()])
+        .then(([work, eng, find, today]) => {
+          setChildHome({ ...work, english: eng.assignments, hunts: find.hunts });
+          setTodayBundle(today);
+        })
         .catch((err) => setError(err.message));
     }
     if (screen === "english-pick") {
@@ -115,8 +137,20 @@ export default function App() {
           onFindReview={(id) => get("/api/parent/home").then((data) => { setHome(data); setHunt((data.find_recent || []).find((item) => item.id === id)); setScreen("find-review"); })}
           onChild={(id) => get(`/api/parent/children/${id}/progress`).then((data) => { setProgress(data); setScreen("progress"); })}
           onReview={(id) => get(`/api/parent/assignments/${id}`).then((data) => { setAssignment(data.assignment); setScreen("grade"); })}
+          onSettings={() => setScreen("settings")}
+          onDictation={() => setScreen("dictation-make")}
+          onWeekly={() => {
+            const child = home.children[0];
+            if (child) get(`/api/parent/children/${child.id}/weekly`).then((data) => { setWeekly(data); setScreen("weekly"); });
+          }}
+          onDictationGrade={(id) => get(`/api/parent/dictation/${id}`).then((data) => { setDictation(data.dictation); setScreen("dictation-grade"); })}
+          onReward={async (id, decision) => { await post(`/api/parent/rewards/${id}/decide`, { decision }); setScreen("parent"); get("/api/parent/home").then(setHome); }}
         />
       )}
+      {screen === "settings" && home && <SettingsForm childrenList={home.children} onDone={() => setScreen("parent")} />}
+      {screen === "dictation-make" && home && <DictationForm childrenList={home.children} onDone={() => setScreen("parent")} />}
+      {screen === "dictation-grade" && dictation && <DictationGrade dictation={dictation} onDone={() => setScreen("parent")} />}
+      {screen === "weekly" && weekly && <WeeklyReport report={weekly} onBack={() => setScreen("parent")} />}
       {screen === "child-new" && <ChildForm onDone={async () => { await refreshSession(); setScreen("parent"); }} />}
       {screen === "make" && home && <MakeSheet childrenList={home.children} onDone={() => setScreen("parent")} />}
       {screen === "english-pick" && home && <EnglishPick lessons={lessons} childrenList={home.children} onDone={() => setScreen("parent")} />}
@@ -128,11 +162,28 @@ export default function App() {
       {screen === "child-home" && childHome && (
         <ChildHome
           data={childHome}
+          today={todayBundle}
           onOpen={(id) => get(`/api/child/assignments/${id}`).then((data) => { setAssignment(data.assignment); setScreen("solve"); })}
           onEnglish={(id) => get(`/api/child/english/${id}`).then((data) => { setEnglish(data.assignment); setScreen("english-play"); })}
           onFind={(id) => get(`/api/child/find/${id}`).then((data) => { setHunt(data.hunt); setScreen("find-play"); })}
+          onReview={async (id) => {
+            const data = await get("/api/child/reviews");
+            setReview((data.reviews || []).find((item) => item.id === id) || data.reviews[0]);
+            setScreen("review");
+          }}
+          onDictation={(id) => get(`/api/child/dictation/${id}`).then((data) => { setDictation(data.dictation); setScreen("dictation-play"); })}
+          onTrace={() => setScreen("trace")}
+          onChallenge={() => setScreen("challenge")}
+          onDiagnostic={() => get("/api/child/diagnostic").then((data) => { setDiagnostic(data); setScreen("diagnostic"); })}
+          onComplete={async () => { await post("/api/child/today/complete"); setScreen("child-home"); loadTodayBundle().then(setTodayBundle); }}
+          onReward={async () => { try { await post("/api/child/rewards/request"); alert("부모님께 교환을 부탁했어요."); } catch (err) { setError(err.message); } }}
         />
       )}
+      {screen === "review" && review && <ReviewSolve review={review} onDone={() => setScreen("child-home")} />}
+      {screen === "dictation-play" && dictation && <DictationPlay dictation={dictation} onDone={() => setScreen("child-home")} />}
+      {screen === "trace" && <TracePad onDone={() => setScreen("child-home")} />}
+      {screen === "challenge" && <MathChallenge habit={todayBundle?.today?.habit} onDone={() => setScreen("child-home")} />}
+      {screen === "diagnostic" && diagnostic && <Diagnostic questions={diagnostic.questions} onDone={() => setScreen("child-home")} />}
       {screen === "solve" && assignment && <SolveView assignment={assignment} onDone={() => setScreen("child-home")} />}
       {screen === "english-play" && english && <EnglishPlay assignment={english} onDone={() => setScreen("child-home")} />}
       {screen === "find-play" && hunt && <FindSnap hunt={hunt} onDone={() => setScreen("child-home")} />}
@@ -140,7 +191,7 @@ export default function App() {
   );
 }
 
-function ParentHome({ home, onAdd, onMake, onEnglish, onFind, onFindReview, onChild, onReview }) {
+function ParentHome({ home, onAdd, onMake, onEnglish, onFind, onFindReview, onChild, onReview, onSettings, onDictation, onWeekly, onDictationGrade, onReward }) {
   return (
     <main className="wrap">
       <h1>우리 아이 학습</h1>
@@ -151,6 +202,7 @@ function ParentHome({ home, onAdd, onMake, onEnglish, onFind, onFindReview, onCh
         <button type="button" onClick={onEnglish}>영어 동요·동화</button>
         <button type="button" onClick={onFind}>찾아서 찍기</button>
       </div>
+      <ParentHabits home={home} onSettings={onSettings} onDictation={onDictation} onWeekly={onWeekly} onDictationGrade={onDictationGrade} onReward={onReward} />
       {home.pending_reviews?.length > 0 && (
         <section className="card">
           <h2>채점할 필기</h2>
@@ -409,10 +461,24 @@ function ChildPick({ childrenList, onEnter }) {
   );
 }
 
-function ChildHome({ data, onOpen, onEnglish, onFind }) {
+function ChildHome({ data, today, onOpen, onEnglish, onFind, onReview, onDictation, onTrace, onChallenge, onDiagnostic, onComplete, onReward }) {
   return (
     <main className="wrap">
       <h1>{data.child.name}, 오늘 할 일</h1>
+      {today && (
+        <ChildToday
+          today={today.today}
+          dictations={today.dictations}
+          onOpen={onOpen}
+          onReview={onReview}
+          onDictation={onDictation}
+          onTrace={onTrace}
+          onChallenge={onChallenge}
+          onDiagnostic={onDiagnostic}
+          onComplete={onComplete}
+          onReward={onReward}
+        />
+      )}
       <section className="card">
         <h2>학습지</h2>
         {data.assignments.map((item) => (

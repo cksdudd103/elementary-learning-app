@@ -1,4 +1,4 @@
-export function speak(text, onend) {
+export function speak(text, onend, options = {}) {
   if (!text) return;
   if (!("speechSynthesis" in window)) {
     if (onend) onend();
@@ -6,8 +6,8 @@ export function speak(text, onend) {
   }
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = "en-US";
-  utter.rate = 0.86;
+  utter.lang = options.lang || "en-US";
+  utter.rate = options.rate || 0.86;
   utter.onend = () => onend && onend();
   window.speechSynthesis.speak(utter);
 }

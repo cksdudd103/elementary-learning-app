@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from uuid import uuid4
 
@@ -21,9 +21,33 @@ from pypdf import PdfReader
 from werkzeug.utils import secure_filename
 
 from ..extensions import csrf, db
-from ..models import CurriculumUnit, EnglishAssignment, FindHunt, User, Worksheet, WorksheetAssignment
+from ..models import (
+    ChildHabit,
+    CurriculumUnit,
+    DictationAssignment,
+    EnglishAssignment,
+    FindHunt,
+    ReviewItem,
+    RewardRequest,
+    User,
+    Worksheet,
+    WorksheetAssignment,
+)
 from .english_lessons import grade_english, lesson_by_id, lesson_summaries, public_lesson
 from .find_words import set_by_id, summaries as find_set_summaries
+from .habits import (
+    DIAGNOSTIC,
+    answer_review,
+    complete_today,
+    default_dictation,
+    due_reviews,
+    get_habit,
+    habit_payload,
+    recommend_unit,
+    review_payload,
+    schedule_wrong_reviews,
+    today_plan,
+)
 from .worksheets import (
     build_file_content,
     build_generated_content,
@@ -263,6 +287,7 @@ def api_parent_home():
             "study_seconds": study,
             "wrong_count": wrong_count,
             "todo": sum(1 for item in assignments if item.status in {"assigned", "in_progress"}),
+            "habit": habit_payload(get_habit(child)),
         })
     recent = (
         WorksheetAssignment.query.filter_by(parent_id=current_user.id)
@@ -283,6 +308,14 @@ def api_parent_home():
         "recent": [_assignment_payload(item, reveal_answers=True) for item in recent],
         "english_recent": [_english_payload(item) for item in english_rows],
         "find_recent": [_find_payload(item) for item in FindHunt.query.filter_by(parent_id=current_user.id).order_by(FindHunt.assigned_at.desc()).limit(12).all()],
+        "dictation_pending": [
+            _dictation_payload(item, reveal=True)
+            for item in DictationAssignment.query.filter_by(parent_id=current_user.id, status="needs_review").all()
+        ],
+        "reward_pending": [
+            _reward_payload(item)
+            for item in RewardRequest.query.filter_by(parent_id=current_user.id, status="pending").all()
+        ],
         "child_limit": MAX_CHILDREN,
     })
 
@@ -574,6 +607,8 @@ def api_child_submit(child, assignment_id):
         assignment.final_score = graded["final_score"]
         assignment.graded_at = utcnow()
     db.session.commit()
+    if assignment.status == "graded":
+        schedule_wrong_reviews(assignment)
     return jsonify({"ok": True, "assignment": _assignment_payload(assignment, reveal_answers=assignment.status == "graded")})
 
 
@@ -609,6 +644,8 @@ def api_parent_grade(assignment_id):
         assignment.final_score = graded["final_score"]
         assignment.graded_at = utcnow()
     db.session.commit()
+    if assignment.status == "graded":
+        schedule_wrong_reviews(assignment)
     return jsonify({"ok": True, "assignment": _assignment_payload(assignment, reveal_answers=True)})
 
 
@@ -969,6 +1006,299 @@ def find_photo(hunt_id, word):
     if not allowed:
         abort(403)
     return send_from_directory(_upload_root(), row["photo_name"])
+
+
+def _dictation_payload(row, reveal=False):
+    return {
+        "id": row.id,
+        "title": row.title,
+        "language": row.language,
+        "status": row.status,
+        "items": row.items if reveal or row.status != "graded" else row.items,
+        "ink": row.ink,
+        "results": row.results if reveal or row.status == "graded" else {},
+        "child": {"id": row.child.id, "name": row.child.display_name},
+    }
+
+
+def _reward_payload(row):
+    return {
+        "id": row.id,
+        "reward_text": row.reward_text,
+        "stamps_spent": row.stamps_spent,
+        "status": row.status,
+        "child": {"id": row.child.id, "name": row.child.display_name},
+    }
+
+
+@family_bp.post("/api/parent/children/<int:child_id>/settings")
+@_parent_api
+def api_child_settings(child_id):
+    child = db.session.get(User, child_id)
+    if not child or child.parent_id != current_user.id:
+        return _json_error("아이를 찾을 수 없습니다.", 404)
+    habit = get_habit(child)
+    data = request.get_json(silent=True) or {}
+    if "review_enabled" in data:
+        habit.review_enabled = bool(data.get("review_enabled"))
+    if data.get("daily_minutes") is not None:
+        habit.daily_minutes = max(5, min(20, int(data.get("daily_minutes"))))
+    if data.get("daily_count") is not None:
+        habit.daily_count = max(1, min(20, int(data.get("daily_count"))))
+    if data.get("reward_text"):
+        habit.reward_text = str(data.get("reward_text"))[:160]
+    if data.get("reward_stamps_needed") is not None:
+        habit.reward_stamps_needed = max(1, min(30, int(data.get("reward_stamps_needed"))))
+    db.session.commit()
+    return jsonify({"ok": True, "habit": habit_payload(habit)})
+
+
+@family_bp.get("/api/parent/children/<int:child_id>/weekly")
+@_parent_api
+def api_weekly_report(child_id):
+    child = db.session.get(User, child_id)
+    if not child or child.parent_id != current_user.id:
+        return _json_error("아이를 찾을 수 없습니다.", 404)
+    since = utcnow() - timedelta(days=7)
+    rows = (
+        WorksheetAssignment.query.filter_by(child_id=child.id, parent_id=current_user.id)
+        .filter(WorksheetAssignment.submitted_at.isnot(None))
+        .all()
+    )
+    def _aware(value):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+    week = [item for item in rows if _aware(item.submitted_at) and _aware(item.submitted_at) >= since]
+    dictation_week = [
+        item for item in DictationAssignment.query.filter_by(child_id=child.id, parent_id=current_user.id).all()
+        if item.submitted_at and _aware(item.submitted_at) >= since
+    ]
+    percents = []
+    topics = {}
+    study = 0
+    for item in week:
+        study += item.study_seconds or 0
+        if item.max_score:
+            percents.append(round((item.final_score or item.auto_score or 0) / item.max_score * 100))
+        for result in (item.results or {}).values():
+            if result.get("is_correct") is False:
+                question = next((q for q in item.worksheet.content.get("questions") or [] if q["id"] == result.get("question_id")), {})
+                topic = question.get("topic") or item.worksheet.unit_name or "기타"
+                topics[topic] = topics.get(topic, 0) + 1
+    weak = sorted(topics.items(), key=lambda pair: pair[1], reverse=True)[:5]
+    return jsonify({
+        "ok": True,
+        "child": {"id": child.id, "name": child.display_name},
+        "count": len(week) + len(dictation_week),
+        "accuracy": round(sum(percents) / len(percents)) if percents else None,
+        "study_seconds": study,
+        "weak_topics": [{"topic": name, "count": count} for name, count in weak],
+        "habit": habit_payload(get_habit(child)),
+    })
+
+
+@family_bp.post("/api/parent/dictation/assign")
+@_parent_api
+def api_dictation_assign():
+    data = request.get_json(silent=True) or {}
+    language = data.get("language") if data.get("language") in {"ko", "en"} else "ko"
+    words = data.get("words") or []
+    if isinstance(words, str):
+        words = [line.strip() for line in words.replace(",", "\n").splitlines() if line.strip()]
+    assigned = []
+    for raw_id in data.get("child_ids") or []:
+        child = db.session.get(User, int(raw_id))
+        if not child or child.parent_id != current_user.id:
+            continue
+        items = words or default_dictation(language, child.grade_level)
+        row = DictationAssignment(
+            parent_id=current_user.id,
+            child_id=child.id,
+            language=language,
+            title=(data.get("title") or "받아쓰기"),
+        )
+        row.items = [{"id": f"d{index}", "text": text} for index, text in enumerate(items, start=1)]
+        db.session.add(row)
+        assigned.append(child.display_name)
+    db.session.commit()
+    return jsonify({"ok": True, "assigned": assigned})
+
+
+@family_bp.get("/api/parent/dictation/<int:dictation_id>")
+@_parent_api
+def api_parent_dictation(dictation_id):
+    row = db.session.get(DictationAssignment, dictation_id)
+    if not row or row.parent_id != current_user.id:
+        return _json_error("받아쓰기를 찾을 수 없습니다.", 404)
+    return jsonify({"ok": True, "dictation": _dictation_payload(row, reveal=True)})
+
+
+@family_bp.post("/api/parent/dictation/<int:dictation_id>/grade")
+@_parent_api
+def api_parent_dictation_grade(dictation_id):
+    row = db.session.get(DictationAssignment, dictation_id)
+    if not row or row.parent_id != current_user.id:
+        return _json_error("받아쓰기를 찾을 수 없습니다.", 404)
+    marks = (request.get_json(silent=True) or {}).get("marks") or {}
+    results = {}
+    for item in row.items:
+        mark = (marks.get(item["id"]) or {}).get("mark")
+        results[item["id"]] = {"mark": mark, "is_correct": mark == "O", "text": item["text"]}
+    row.results = results
+    row.status = "graded"
+    db.session.commit()
+    return jsonify({"ok": True, "dictation": _dictation_payload(row, reveal=True)})
+
+
+@family_bp.post("/api/parent/rewards/<int:request_id>/decide")
+@_parent_api
+def api_reward_decide(request_id):
+    row = db.session.get(RewardRequest, request_id)
+    if not row or row.parent_id != current_user.id:
+        return _json_error("요청을 찾을 수 없습니다.", 404)
+    decision = (request.get_json(silent=True) or {}).get("decision")
+    child = db.session.get(User, row.child_id)
+    habit = get_habit(child)
+    if decision == "approve":
+        if habit.stamps < row.stamps_spent:
+            return _json_error("도장이 부족합니다.")
+        habit.stamps -= row.stamps_spent
+        row.status = "approved"
+    else:
+        row.status = "rejected"
+    db.session.commit()
+    return jsonify({"ok": True, "reward": _reward_payload(row), "habit": habit_payload(habit)})
+
+
+@family_bp.get("/api/child/today")
+@_child_api
+def api_child_today(child):
+    return jsonify({"ok": True, "today": today_plan(child)})
+
+
+@family_bp.post("/api/child/today/complete")
+@_child_api
+def api_child_today_complete(child):
+    habit, error = complete_today(child)
+    if error:
+        return _json_error(error)
+    return jsonify({"ok": True, "habit": habit_payload(habit), "today": today_plan(child)})
+
+
+@family_bp.get("/api/child/reviews")
+@_child_api
+def api_child_reviews(child):
+    return jsonify({"ok": True, "reviews": [review_payload(item) for item in due_reviews(child.id)]})
+
+
+@family_bp.post("/api/child/reviews/<int:review_id>/answer")
+@_child_api
+def api_child_review_answer(child, review_id):
+    item = db.session.get(ReviewItem, review_id)
+    if not item or item.child_id != child.id:
+        return _json_error("복습 문제를 찾을 수 없습니다.", 404)
+    answer = (request.get_json(silent=True) or {}).get("answer")
+    correct = answer_review(item, answer)
+    return jsonify({"ok": True, "correct": correct, "review": review_payload(item, reveal=True)})
+
+
+@family_bp.get("/api/child/dictation")
+@_child_api
+def api_child_dictation_list(child):
+    rows = DictationAssignment.query.filter_by(child_id=child.id).order_by(DictationAssignment.assigned_at.desc()).all()
+    return jsonify({"ok": True, "dictations": [_dictation_payload(item) for item in rows]})
+
+
+@family_bp.get("/api/child/dictation/<int:dictation_id>")
+@_child_api
+def api_child_dictation(child, dictation_id):
+    row = db.session.get(DictationAssignment, dictation_id)
+    if not row or row.child_id != child.id:
+        return _json_error("받아쓰기를 찾을 수 없습니다.", 404)
+    if row.status == "assigned":
+        row.status = "in_progress"
+        db.session.commit()
+    return jsonify({"ok": True, "dictation": _dictation_payload(row, reveal=row.status == "graded")})
+
+
+@family_bp.post("/api/child/dictation/<int:dictation_id>/submit")
+@_child_api
+def api_child_dictation_submit(child, dictation_id):
+    row = db.session.get(DictationAssignment, dictation_id)
+    if not row or row.child_id != child.id:
+        return _json_error("받아쓰기를 찾을 수 없습니다.", 404)
+    data = request.get_json(silent=True) or {}
+    if isinstance(data.get("ink"), dict):
+        row.ink = data["ink"]
+    row.status = "needs_review"
+    row.submitted_at = utcnow()
+    db.session.commit()
+    return jsonify({"ok": True, "dictation": _dictation_payload(row)})
+
+
+@family_bp.post("/api/child/rewards/request")
+@_child_api
+def api_child_reward_request(child):
+    habit = get_habit(child)
+    if habit.stamps < habit.reward_stamps_needed:
+        return _json_error("도장이 아직 부족해요.")
+    pending = RewardRequest.query.filter_by(child_id=child.id, status="pending").first()
+    if pending:
+        return _json_error("이미 교환을 기다리고 있어요.")
+    row = RewardRequest(
+        parent_id=child.parent_id,
+        child_id=child.id,
+        reward_text=habit.reward_text,
+        stamps_spent=habit.reward_stamps_needed,
+    )
+    db.session.add(row)
+    db.session.commit()
+    return jsonify({"ok": True, "reward": _reward_payload(row)})
+
+
+@family_bp.get("/api/child/diagnostic")
+@_child_api
+def api_child_diagnostic(child):
+    habit = get_habit(child)
+    questions = [{"id": f"g{index}", "prompt": item["prompt"], "topic": item["topic"]} for index, item in enumerate(DIAGNOSTIC["math"], start=1)]
+    return jsonify({"ok": True, "done": habit.diagnostic_done, "recommended_unit": habit.recommended_unit, "questions": questions})
+
+
+@family_bp.post("/api/child/diagnostic")
+@_child_api
+def api_child_diagnostic_submit(child):
+    answers = (request.get_json(silent=True) or {}).get("answers") or {}
+    score = 0
+    for index, item in enumerate(DIAGNOSTIC["math"], start=1):
+        if str(answers.get(f"g{index}") or "").strip() == item["answer"]:
+            score += 1
+    habit = get_habit(child)
+    habit.diagnostic_done = True
+    habit.recommended_unit = recommend_unit(child, score, len(DIAGNOSTIC["math"]))
+    db.session.commit()
+    return jsonify({"ok": True, "score": score, "total": len(DIAGNOSTIC["math"]), "recommended_unit": habit.recommended_unit})
+
+
+@family_bp.post("/api/child/challenge")
+@_child_api
+def api_child_challenge(child):
+    data = request.get_json(silent=True) or {}
+    kind = data.get("kind") if data.get("kind") in {"add", "mul"} else "add"
+    try:
+        score = max(0, int(data.get("score") or 0))
+    except (TypeError, ValueError):
+        score = 0
+    habit = get_habit(child)
+    if kind == "mul":
+        habit.best_mul_score = max(habit.best_mul_score or 0, score)
+    else:
+        habit.best_add_score = max(habit.best_add_score or 0, score)
+    db.session.commit()
+    return jsonify({"ok": True, "habit": habit_payload(habit)})
 
 
 @family_bp.get("/manifest.webmanifest")

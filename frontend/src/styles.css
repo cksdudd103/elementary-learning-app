@@ -46,6 +46,9 @@ small { display: block; color: #667085; font-weight: 500; }
 .wrong { border-top: 1px solid #eee; padding-top: 8px; }
 .camera, .preview { width: 100%; max-height: 46dvh; object-fit: cover; border-radius: 16px; background: #111; }
 .camera.hidden { display: none; }
+.trace-letter { height: 100%; display: grid; place-items: center; font-size: 42vw; color: rgba(23, 35, 59, 0.16); font-weight: 800; }
+textarea { width: 100%; min-height: 120px; border: 1px solid #d9deea; border-radius: 12px; padding: 8px 10px; }
+.today-card { border-color: #0b9f7a; }
 .lyrics p { font-size: 1rem; }
 .file-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid #d9deea; border-radius: 12px; }
 .file-btn input { display: none; }
