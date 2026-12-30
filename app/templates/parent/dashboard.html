@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="page-heading"><span class="eyebrow">학부모 홈</span><h1>{{ current_user.display_name }}님의 자녀 학습 현황</h1><p>자녀별 학습 기록을 확인하고 연동을 관리할 수 있습니다.</p></section>
+<p><a class="button primary" href="{{ url_for('family.spa') }}">우리집 학습지 · 영어 · 찾아서 찍기</a></p>
 
 <section class="stats-grid four">
     <article><span>자녀 수</span><strong>{{ children|length }}명</strong></article>
@@ -10,10 +11,10 @@
 </section>
 
 <div class="admin-actions">
-    {% if children|length < 4 %}
-    <a class="button primary" href="{{ url_for('parent.child_new') }}">+ 자녀 연동</a>
+    {% if children|length < 8 %}
+    <a class="button primary" href="{{ url_for('parent.child_new') }}">+ 아이 등록</a>
     {% endif %}
-    <span class="muted">최대 4명까지 연동할 수 있습니다. 학생 계정의 이름과 학년이 일치해야 합니다.</span>
+    <span class="muted">아이는 최대 8명까지 등록할 수 있습니다. 이미 가입한 학생은 이름, 학년, PIN으로 연동됩니다.</span>
 </div>
 
 <section class="panel">

@@ -16,6 +16,8 @@ def home_url_for(user):
         return url_for("admin.dashboard")
     if role == "parent":
         return url_for("parent.dashboard")
+    if role == "teacher":
+        return url_for("family.teacher_hidden")
     return url_for("student.dashboard")
 
 
@@ -23,10 +25,16 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
     if not app.config["TESTING"] and os.environ.get("FLASK_ENV") == "production":
-        if app.config["SECRET_KEY"] == "local-development-secret-change-me":
+        secret_key = (os.environ.get("SECRET_KEY") or "").strip()
+        if not secret_key or secret_key in {
+            "local-development-secret-change-me",
+            "change-me-in-production",
+            "replace-with-a-long-random-string",
+        }:
             raise RuntimeError("운영 환경에서는 SECRET_KEY를 설정해야 합니다.")
 
     _ensure_sqlite_directory(app)
+    os.makedirs(app.config.get("UPLOAD_FOLDER") or os.path.join(app.root_path, "..", "instance", "uploads"), exist_ok=True)
     db.init_app(app)
     login_manager.init_app(app)
     csrf.init_app(app)
@@ -35,6 +43,7 @@ def create_app(config_class=Config):
 
     from .admin.routes import admin_bp
     from .auth.routes import auth_bp
+    from .family.routes import family_bp
     from .parent.routes import parent_bp
     from .student.routes import student_bp
 
@@ -42,6 +51,7 @@ def create_app(config_class=Config):
     app.register_blueprint(auth_bp)
     app.register_blueprint(student_bp)
     app.register_blueprint(parent_bp)
+    app.register_blueprint(family_bp)
 
     @login_manager.user_loader
     def load_user(user_id):

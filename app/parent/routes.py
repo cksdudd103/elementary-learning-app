@@ -91,8 +91,8 @@ def _normalize_pin(pin):
 @parent_bp.route("/children/new", methods=["GET", "POST"])
 @parent_required
 def child_new():
-    if len(current_user.children) >= 4:
-        flash("학생은 최대 4명까지 연동할 수 있습니다.", "error")
+    if len(current_user.children) >= 8:
+        flash("아이는 최대 8명까지 등록할 수 있습니다.", "error")
         return redirect(url_for("parent.dashboard"))
     if request.method == "POST":
         display_name = request.form.get("display_name", "").strip()
@@ -120,7 +120,24 @@ def child_new():
                 db.session.commit()
                 flash("자녀와 연동되었습니다.", "success")
                 return redirect(url_for("parent.dashboard"))
-            flash("일치하는 학생 계정을 찾을 수 없거나 이미 다른 학부모와 연동되어 있습니다. 이름, 학년, PIN을 다시 확인하세요.", "error")
+            from uuid import uuid4
+
+            suffix = uuid4().hex[:12]
+            created = User(
+                username=f"stu_{suffix}",
+                email=f"{suffix}@student.harusso.kr",
+                display_name=display_name,
+                role="student",
+                grade_level=grade_level,
+                simple_pin=child_pin,
+                parent_id=current_user.id,
+                ui_language="ko",
+            )
+            created.set_password(uuid4().hex)
+            db.session.add(created)
+            db.session.commit()
+            flash("아이를 등록했습니다. 아이는 이름, 학년, PIN으로 들어올 수 있어요.", "success")
+            return redirect(url_for("family.spa"))
     return render_template("parent/child_form.html", child=None)
 
 

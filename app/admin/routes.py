@@ -191,6 +191,18 @@ def _purge_users(user_ids):
     MasteryRecord.query.filter(MasteryRecord.user_id.in_(user_ids)).delete(
         synchronize_session=False
     )
+    from ..models import EnglishAssignment, FindHunt, Worksheet, WorksheetAssignment
+
+    WorksheetAssignment.query.filter(
+        (WorksheetAssignment.parent_id.in_(user_ids)) | (WorksheetAssignment.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    Worksheet.query.filter(Worksheet.parent_id.in_(user_ids)).delete(synchronize_session=False)
+    EnglishAssignment.query.filter(
+        (EnglishAssignment.parent_id.in_(user_ids)) | (EnglishAssignment.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    FindHunt.query.filter(
+        (FindHunt.parent_id.in_(user_ids)) | (FindHunt.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
     RecommendedCourse.query.filter(RecommendedCourse.user_id.in_(user_ids)).delete(
         synchronize_session=False
     )

@@ -54,6 +54,14 @@ class User(UserMixin, db.Model):
     def is_admin(self):
         return self.role == "admin"
 
+    @property
+    def is_teacher(self):
+        return self.role == "teacher"
+
+    @property
+    def is_student(self):
+        return self.role == "student"
+
     def update_grade_annually(self):
         """가입일 기준 1년이 지날 때마다 학년을 1씩 올립니다 (최대 9학년)."""
         from datetime import datetime, timezone
@@ -220,3 +228,167 @@ class RecommendedCourse(db.Model):
     user = db.relationship(
         "User", backref=db.backref("recommended_courses", lazy=True, cascade="all, delete-orphan")
     )
+
+
+class Worksheet(db.Model):
+    """학부모가 아이에게 내는 학습지입니다."""
+    id = db.Column(db.Integer, primary_key=True)
+    parent_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    title = db.Column(db.String(160), nullable=False)
+    source = db.Column(db.String(20), nullable=False, default="generated")
+    subject = db.Column(db.String(20), nullable=True)
+    grade_level = db.Column(db.Integer, nullable=True)
+    semester = db.Column(db.Integer, nullable=True)
+    unit_name = db.Column(db.String(120), nullable=True)
+    content_json = db.Column(db.Text, nullable=False, default="{}")
+    file_name = db.Column(db.String(255), nullable=True)
+    page_count = db.Column(db.Integer, nullable=False, default=1)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+    parent = db.relationship("User", backref=db.backref("worksheets", lazy=True))
+
+    @property
+    def content(self):
+        return json.loads(self.content_json) if self.content_json else {}
+
+    @content.setter
+    def content(self, value):
+        self.content_json = json.dumps(value or {}, ensure_ascii=False)
+
+
+class WorksheetAssignment(db.Model):
+    """학습지를 아이에게 낸 기록입니다."""
+    id = db.Column(db.Integer, primary_key=True)
+    worksheet_id = db.Column(db.Integer, db.ForeignKey("worksheet.id"), nullable=False, index=True)
+    parent_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    child_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    due_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="assigned")
+    assigned_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    submitted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    graded_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    study_seconds = db.Column(db.Integer, nullable=False, default=0)
+    answers_json = db.Column(db.Text, nullable=False, default="{}")
+    ink_json = db.Column(db.Text, nullable=False, default="{}")
+    results_json = db.Column(db.Text, nullable=False, default="{}")
+    auto_score = db.Column(db.Integer, nullable=False, default=0)
+    final_score = db.Column(db.Integer, nullable=True)
+    max_score = db.Column(db.Integer, nullable=False, default=0)
+    needs_parent_review = db.Column(db.Boolean, nullable=False, default=False)
+
+    worksheet = db.relationship("Worksheet", backref=db.backref("assignments", lazy=True, cascade="all, delete-orphan"))
+    parent = db.relationship("User", foreign_keys=[parent_id])
+    child = db.relationship("User", foreign_keys=[child_id])
+
+    @property
+    def answers(self):
+        return json.loads(self.answers_json) if self.answers_json else {}
+
+    @answers.setter
+    def answers(self, value):
+        self.answers_json = json.dumps(value or {}, ensure_ascii=False)
+
+    @property
+    def ink(self):
+        return json.loads(self.ink_json) if self.ink_json else {}
+
+    @ink.setter
+    def ink(self, value):
+        self.ink_json = json.dumps(value or {}, ensure_ascii=False)
+
+    @property
+    def results(self):
+        return json.loads(self.results_json) if self.results_json else {}
+
+    @results.setter
+    def results(self, value):
+        self.results_json = json.dumps(value or {}, ensure_ascii=False)
+
+
+class EnglishAssignment(db.Model):
+    """학부모가 아이에게 낸 영어 동요·동화·대화 학습입니다."""
+    id = db.Column(db.Integer, primary_key=True)
+    parent_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    child_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    lesson_id = db.Column(db.String(40), nullable=False, index=True)
+    lesson_kind = db.Column(db.String(20), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="assigned")
+    assigned_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    submitted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    study_seconds = db.Column(db.Integer, nullable=False, default=0)
+    answers_json = db.Column(db.Text, nullable=False, default="{}")
+    results_json = db.Column(db.Text, nullable=False, default="{}")
+    score = db.Column(db.Integer, nullable=True)
+    max_score = db.Column(db.Integer, nullable=False, default=0)
+    recording_name = db.Column(db.String(255), nullable=True)
+    speak_mode = db.Column(db.String(20), nullable=True)
+
+    parent = db.relationship("User", foreign_keys=[parent_id])
+    child = db.relationship("User", foreign_keys=[child_id])
+
+    @property
+    def answers(self):
+        return json.loads(self.answers_json) if self.answers_json else {}
+
+    @answers.setter
+    def answers(self, value):
+        self.answers_json = json.dumps(value or {}, ensure_ascii=False)
+
+    @property
+    def results(self):
+        return json.loads(self.results_json) if self.results_json else {}
+
+    @results.setter
+    def results(self, value):
+        self.results_json = json.dumps(value or {}, ensure_ascii=False)
+
+
+class FindHunt(db.Model):
+    """찾아서 찍기 단어 놀이. 사진은 학부모 확인용으로만 저장합니다."""
+    id = db.Column(db.Integer, primary_key=True)
+    parent_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    child_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    set_id = db.Column(db.String(40), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    words_json = db.Column(db.Text, nullable=False, default="[]")
+    results_json = db.Column(db.Text, nullable=False, default="{}")
+    status = db.Column(db.String(20), nullable=False, default="assigned")
+    stars = db.Column(db.Integer, nullable=False, default=0)
+    assigned_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    submitted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    parent = db.relationship("User", foreign_keys=[parent_id])
+    child = db.relationship("User", foreign_keys=[child_id])
+
+    @property
+    def words(self):
+        return json.loads(self.words_json) if self.words_json else []
+
+    @words.setter
+    def words(self, value):
+        self.words_json = json.dumps(value or [], ensure_ascii=False)
+
+    @property
+    def results(self):
+        return json.loads(self.results_json) if self.results_json else {}
+
+    @results.setter
+    def results(self, value):
+        self.results_json = json.dumps(value or {}, ensure_ascii=False)
+
+
+class AcademyClass(db.Model):
+    """나중에 학원 선생님용으로 남겨 둔 반 정보입니다. 기본 화면에서는 숨깁니다."""
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    name = db.Column(db.String(80), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class AcademyClassMember(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("academy_class.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)

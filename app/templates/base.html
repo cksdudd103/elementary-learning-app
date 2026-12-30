@@ -17,6 +17,7 @@
             {% if current_user.is_authenticated %}
                 {% if current_user.role == 'student' %}
                 <a href="{{ url_for('student.dashboard') }}">{{ t('dashboard') }}</a>
+                <a href="{{ url_for('family.spa') }}">받은 학습지</a>
                 <a href="{{ url_for('student.history') }}">{{ t('history') }}</a>
                 <a href="{{ url_for('student.wrong_answers') }}">{{ t('wrong_answers') }}</a>
                 {% elif current_user.role == 'admin' %}
@@ -24,6 +25,7 @@
                 <a href="{{ url_for('admin.users') }}">계정 관리</a>
                 {% else %}
                 <a href="{{ url_for('parent.dashboard') }}">학부모 홈</a>
+                <a href="{{ url_for('family.spa') }}">우리집 학습</a>
                 {% endif %}
                 <a href="{{ url_for('auth.delete_account') }}">회원 탈퇴</a>
             {% endif %}
