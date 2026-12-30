@@ -191,6 +191,41 @@ def _purge_users(user_ids):
     MasteryRecord.query.filter(MasteryRecord.user_id.in_(user_ids)).delete(
         synchronize_session=False
     )
+    from ..models import (
+        ChildHabit,
+        DictationAssignment,
+        EnglishAssignment,
+        FindHunt,
+        ReviewItem,
+        RewardRequest,
+        TodayLog,
+        Worksheet,
+        WorksheetAssignment,
+    )
+
+    WorksheetAssignment.query.filter(
+        (WorksheetAssignment.parent_id.in_(user_ids)) | (WorksheetAssignment.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    Worksheet.query.filter(Worksheet.parent_id.in_(user_ids)).delete(synchronize_session=False)
+    EnglishAssignment.query.filter(
+        (EnglishAssignment.parent_id.in_(user_ids)) | (EnglishAssignment.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    FindHunt.query.filter(
+        (FindHunt.parent_id.in_(user_ids)) | (FindHunt.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    ReviewItem.query.filter(
+        (ReviewItem.parent_id.in_(user_ids)) | (ReviewItem.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    DictationAssignment.query.filter(
+        (DictationAssignment.parent_id.in_(user_ids)) | (DictationAssignment.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    RewardRequest.query.filter(
+        (RewardRequest.parent_id.in_(user_ids)) | (RewardRequest.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    ChildHabit.query.filter(
+        (ChildHabit.parent_id.in_(user_ids)) | (ChildHabit.child_id.in_(user_ids))
+    ).delete(synchronize_session=False)
+    TodayLog.query.filter(TodayLog.child_id.in_(user_ids)).delete(synchronize_session=False)
     RecommendedCourse.query.filter(RecommendedCourse.user_id.in_(user_ids)).delete(
         synchronize_session=False
     )

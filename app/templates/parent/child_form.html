@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}자녀 연동 · {{ t('app_name') }}{% endblock %}
 {% block content %}
-<section class="page-heading"><span class="eyebrow">자녀 관리</span><h1>자녀 연동</h1><p>이미 가입한 학생의 이름과 학년을 입력하면 부모 계정과 연동됩니다.</p></section>
+<section class="page-heading"><span class="eyebrow">아이 관리</span><h1>아이 등록</h1><p>이름, 학년, PIN을 넣으면 바로 등록됩니다. 이미 가입한 학생이면 그 계정과 연동됩니다.</p></section>
 
 <section class="panel form-panel">
     <form method="post" class="stack-form two-column">
@@ -19,7 +19,7 @@
         </label>
         <p class="muted form-span">학생이 다른 학부모와 이미 연동되어 있으면 연동할 수 없습니다.</p>
         <div class="form-span center-actions">
-            <button class="button primary" type="submit">연동하기</button>
+            <button class="button primary" type="submit">등록하기</button>
             <a class="button secondary" href="{{ url_for('parent.dashboard') }}">취소</a>
         </div>
     </form>

@@ -1,8 +1,15 @@
-# 임시/테스트 파일
+# 임시/디버그 파일
 _*.py
 _*.txt
+_check_*.py
+_debug_*.py
 debug*.txt
+debug*.py
+
+# 세션 쿠키
 cookie.txt
+cookie*.txt
+cookies*.txt
 
 # 데이터베이스 및 업로드
 *.db
@@ -12,14 +19,18 @@ uploads/
 # Python 캐시
 __pycache__/
 **/__pycache__/
+*.py[cod]
 .pytest_cache/
 
 # 환경 변수
 .env
+.env.local
 
 # 빌드/배포
 build/
 dist/
+frontend/node_modules/
+frontend/dist/
 
 # 개발용 스크립트
 create_desktop_shortcut.py

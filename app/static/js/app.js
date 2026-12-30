@@ -37,7 +37,7 @@ document.querySelectorAll("[data-recognize]").forEach((button) => {
     button.addEventListener("click", () => {
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SpeechRecognition) {
-            if (status) status.textContent = "음성인식은 Chrome 또는 Edge 브라우저에서 이용해 주세요.";
+            if (status) status.textContent = "이 기기에서는 음성인식이 안 됩니다. 문장을 직접 적거나 보기를 골라 주세요.";
             return;
         }
         const recognition = new SpeechRecognition();

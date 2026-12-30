@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="하루쑥쑥">
+    <meta name="theme-color" content="#0b9f7a">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='family/apple-touch-icon.png') }}">
+    <title>하루쑥쑥 우리집 학습</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='family/app.css') }}">
+</head>
+<body>
+    <div id="root">화면을 불러오는 중입니다.</div>
+    <script>
+      window.HARU_CSRF = document.querySelector('meta[name="csrf-token"]').content;
+    </script>
+    <script type="module" src="{{ url_for('static', filename='family/app.js') }}"></script>
+    <script>
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js").catch(function () {});
+      }
+    </script>
+</body>
+</html>
